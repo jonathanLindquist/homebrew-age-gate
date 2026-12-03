@@ -945,7 +945,46 @@ class WrapperIntegrationTest < Minitest::Test
 
       assert status.success?, stderr
       assert_match(/doctor ok/, stdout)
+      assert_match(/config path: .* \(not found; using defaults\)/, stdout)
       assert_empty read_log(log_path)
+    end
+  end
+
+  def test_install_creates_config_from_example_once_and_never_runs_brew
+    Dir.mktmpdir do |dir|
+      fake_brew = make_fake_brew(dir)
+      log_path = File.join(dir, "brew.log")
+      env = fake_env(dir, fake_brew, File.join(dir, "scenario.json"), log_path,
+        "XDG_CONFIG_HOME" => nil, "HOMEBREW_AGE_GATE_CONFIG" => nil)
+      config_path = File.join(dir, ".config", "homebrew-age-gate", "config.json")
+
+      stdout, stderr, status = run_bin(["bin/homebrew-age-gate", "install"], env: env)
+
+      assert status.success?, stderr
+      assert_includes stdout, "Created config: #{config_path}"
+      assert_includes stdout, %(export PATH="#{File.join(TestHelpers::ROOT, "bin")}:$PATH")
+      assert_equal File.read(File.join(TestHelpers::ROOT, "config.example.json")), File.read(config_path)
+
+      write_json(config_path, { "min_age_days" => 3 })
+      stdout, stderr, status = run_bin(["bin/homebrew-age-gate", "install"], env: env)
+
+      assert status.success?, stderr
+      assert_includes stdout, "left unchanged: #{config_path}"
+      assert_equal 3, JSON.parse(File.read(config_path)).fetch("min_age_days")
+      assert_empty read_log(log_path)
+    end
+  end
+
+  def test_install_rejects_an_invalid_existing_config
+    Dir.mktmpdir do |dir|
+      config_path = File.join(dir, "custom.json")
+      write_json(config_path, { "min_age_days" => -1 })
+      env = { "HOME" => dir, "PATH" => ENV.fetch("PATH"), "HOMEBREW_AGE_GATE_CONFIG" => config_path }
+
+      _stdout, stderr, status = run_bin(["bin/homebrew-age-gate", "install"], env: env)
+
+      refute status.success?
+      assert_match(/min_age_days must be a non-negative integer/, stderr)
     end
   end
 

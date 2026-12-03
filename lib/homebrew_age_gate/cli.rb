@@ -10,7 +10,7 @@ module HomebrewAgeGate
       when "plan"
         upgrade_args = argv.dup
         upgrade_args.shift if upgrade_args.first == "upgrade"
-        config = Config.load
+        config = load_config
         runner = BrewRunner.new(config.real_brew_path)
         planner = Planner.new(config: config, runner: runner)
         plan = planner.initial_plan(["upgrade"] + upgrade_args)
@@ -19,11 +19,13 @@ module HomebrewAgeGate
         0
       when "doctor"
         run_doctor
+      when "install"
+        Installer.new.run
       when "version", "--version", "-v"
         puts VERSION
         0
       else
-        warn "Usage: homebrew-age-gate plan [upgrade args...] | doctor | version"
+        warn "Usage: homebrew-age-gate plan [upgrade args...] | doctor | install | version"
         2
       end
     rescue ConfigError, ArgParseError, CommandError => e
@@ -33,8 +35,14 @@ module HomebrewAgeGate
 
     UNSAFE_CONFIRMATIONS = %w[y yes].freeze
 
+    def self.load_config(env: ENV, project_root: HomebrewEnv.default_project_root, err: $stderr)
+      config = Config.load(env, project_root)
+      config.warnings.each { |message| err.puts "homebrew-age-gate: warning: #{message}" }
+      config
+    end
+
     def self.run_brew_wrapper(argv, input: $stdin)
-      config = Config.load
+      config = load_config
       runner = BrewRunner.new(config.real_brew_path)
       planner = Planner.new(config: config, runner: runner)
       plan = planner.initial_plan(argv)
@@ -94,7 +102,7 @@ module HomebrewAgeGate
     end
 
     def self.run_brew_outdated(argv)
-      config = Config.load
+      config = load_config
       runner = BrewRunner.new(config.real_brew_path)
       stdout, stderr, status = runner.capture_with_status(argv)
       $stderr.write(stderr)
@@ -112,14 +120,14 @@ module HomebrewAgeGate
     end
 
     def self.run_doctor
-      config = Config.load
+      config = load_config
       problems = []
 
       unless File.executable?(config.real_brew_path)
         problems << "real brew path is not executable: #{display_path(config.real_brew_path)}"
       end
       problems << "git is not available on PATH" unless executable_on_path?("git")
-      problems << "config path: #{display_path(config.path)}"
+      problems << "config path: #{display_path(config.path)}#{" (not found; using defaults)" unless config.path && File.exist?(config.path)}"
       problems << "homebrew config path: #{homebrew_trust_path}"
       problems << "ruby: #{display_path(RbConfig.ruby)}"
 

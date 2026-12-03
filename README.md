@@ -6,7 +6,15 @@ Default policy: upgrade only outdated formulae whose Homebrew definition last ch
 
 ## Install Shape
 
-Clone this repo and, from the checkout root, place its `bin` directory before Homebrew on `PATH`:
+Clone this repo, then run the installer from the checkout root:
+
+```sh
+bin/homebrew-age-gate install
+```
+
+It copies `config.example.json` to your config path if no config exists there yet. It never overwrites an existing config and never runs Homebrew. It then prints the `PATH` line to add to your shell profile.
+
+Place the checkout's `bin` directory before Homebrew on `PATH`:
 
 ```sh
 export PATH="$PWD/bin:$PATH"
@@ -39,7 +47,13 @@ brew --version
 
 ## Config
 
-Create `$XDG_CONFIG_HOME/homebrew-age-gate/config.json` or `~/.config/homebrew-age-gate/config.json`:
+The wrapper reads its config from the first of these that applies:
+
+1. `$HOMEBREW_AGE_GATE_CONFIG`, if set.
+2. `$XDG_CONFIG_HOME/homebrew-age-gate/config.json`, if `XDG_CONFIG_HOME` is set.
+3. `~/.config/homebrew-age-gate/config.json`.
+
+`bin/homebrew-age-gate install` creates it from `config.example.json`. Edit the created file, not a copy in this checkout. Example:
 
 ```json
 {
@@ -49,6 +63,8 @@ Create `$XDG_CONFIG_HOME/homebrew-age-gate/config.json` or `~/.config/homebrew-a
   "unsafe_preserve_installed_dependents_check": false
 }
 ```
+
+Run `bin/homebrew-age-gate doctor` to see which config file is active. A `config.json` at the checkout root is never read. If one exists, every command prints a warning that names it and the active config.
 
 Package identities are canonical names such as `homebrew/core/jq` and `homebrew/cask/google-chrome`. Short names for `homebrew/core` formulae and `homebrew/cask` casks are accepted for convenience, but reports print canonical names.
 
@@ -102,6 +118,7 @@ brew upgrade jq
 brew upgrade --cask visual-studio-code
 homebrew-age-gate plan
 homebrew-age-gate doctor
+homebrew-age-gate install
 ```
 
 Bare `brew upgrade` only discovers and upgrades formulae. Cask upgrades are left alone unless you explicitly invoke a cask upgrade path; if you prefer `brew cu`, that command passes through unchanged. `brew outdated` passes through to real Homebrew, then annotates human-readable output with age-gate version and age details in a table:

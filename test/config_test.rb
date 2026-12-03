@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require "stringio"
 
 class ConfigTest < Minitest::Test
   def test_defaults
@@ -49,6 +50,59 @@ class ConfigTest < Minitest::Test
       )
 
       assert_equal File.join(dir, ".config", "homebrew-age-gate", "config.json"), config.path
+    end
+  end
+
+  def test_stray_project_root_config_is_named_in_a_warning
+    Dir.mktmpdir do |dir|
+      project_root = File.join(dir, "checkout")
+      FileUtils.mkdir_p(project_root)
+      write_json(File.join(project_root, "config.json"), { "min_age_days" => 3 })
+
+      config = HomebrewAgeGate::Config.load({ "HOME" => dir }, project_root)
+
+      assert_equal 7, config.min_age_days
+      assert_equal 1, config.warnings.length
+      assert_includes config.warnings.first, File.join(project_root, "config.json")
+      assert_includes config.warnings.first, "using defaults"
+    end
+  end
+
+  def test_project_root_config_named_explicitly_is_not_a_stray
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "config.json")
+      write_json(path, { "min_age_days" => 3 })
+
+      config = HomebrewAgeGate::Config.load({ "HOMEBREW_AGE_GATE_CONFIG" => path }, dir)
+
+      assert_equal 3, config.min_age_days
+      assert_empty config.warnings
+    end
+  end
+
+  def test_no_warning_without_a_project_root_config
+    Dir.mktmpdir do |dir|
+      assert_empty HomebrewAgeGate::Config.load({ "HOME" => dir }, dir).warnings
+    end
+  end
+
+  def test_committed_example_config_is_valid_with_default_policy
+    path = File.join(TestHelpers::ROOT, "config.example.json")
+
+    config = HomebrewAgeGate::Config.load({ "HOMEBREW_AGE_GATE_CONFIG" => path })
+
+    assert_equal 7, config.min_age_days
+    assert_equal HomebrewAgeGate::Config::DEFAULTS.keys.sort - ["real_brew_path"], JSON.parse(File.read(path)).keys.sort
+  end
+
+  def test_cli_config_loader_prints_warnings_to_stderr
+    Dir.mktmpdir do |dir|
+      write_json(File.join(dir, "config.json"), {})
+      err = StringIO.new
+
+      HomebrewAgeGate::CLI.load_config(env: { "HOME" => File.join(dir, "home") }, project_root: dir, err: err)
+
+      assert_match(/\Ahomebrew-age-gate: warning: ignoring #{Regexp.escape(File.join(dir, "config.json"))}/, err.string)
     end
   end
 

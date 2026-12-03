@@ -19,10 +19,12 @@ module HomebrewAgeGate
     LEGACY_KEYS = %w[allow_latest_casks].freeze
     KEYS = (DEFAULTS.keys + LEGACY_KEYS).freeze
 
-    attr_reader :path, :values
+    PROJECT_CONFIG_NAME = "config.json"
 
-    def self.load(env = ENV)
-      path = env["HOMEBREW_AGE_GATE_CONFIG"] || default_path(env)
+    attr_reader :path, :values, :warnings
+
+    def self.load(env = ENV, project_root = HomebrewEnv.default_project_root)
+      path = path_for(env)
       raw_values = {}
 
       if path && File.exist?(path)
@@ -43,7 +45,24 @@ module HomebrewAgeGate
 
       values = DEFAULTS.merge(raw_values)
       values["real_brew_path"] = env["HOMEBREW_AGE_GATE_REAL_BREW"] if env["HOMEBREW_AGE_GATE_REAL_BREW"]
-      new(path, values)
+      new(path, values, warnings: stray_config_warnings(path, project_root))
+    end
+
+    def self.path_for(env = ENV)
+      env["HOMEBREW_AGE_GATE_CONFIG"] || default_path(env)
+    end
+
+    # A config.json at the checkout root looks like the live config but is
+    # never read. Name it so an edit there does not silently do nothing.
+    def self.stray_config_warnings(path, project_root)
+      stray = File.join(project_root, PROJECT_CONFIG_NAME)
+      return [] unless File.exist?(stray)
+
+      active_exists = path && File.exist?(path)
+      return [] if active_exists && File.identical?(stray, path)
+
+      active = active_exists ? path : "#{path || "(none)"} (not found; using defaults)"
+      ["ignoring #{stray}; the active config is #{active}"]
     end
 
     def self.default_path(env)
@@ -57,9 +76,10 @@ module HomebrewAgeGate
       File.join(home, ".config", "homebrew-age-gate", "config.json")
     end
 
-    def initialize(path, values)
+    def initialize(path, values, warnings: [])
       @path = path
       @values = values
+      @warnings = warnings
       validate!
     end
 
